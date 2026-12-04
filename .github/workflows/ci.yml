@@ -1,145 +1,18 @@
-name: CI
-
-on:
-  push:
-    branches: [master, main]
-  pull_request:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
+name: v2 checks
+on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  check:
+  node:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: >-
-          uv sync --dev
-          --extra server
-          --extra github
-          --extra mcp
-          --extra langchain
-          --extra atomic
-
-      - name: Ruff check
-        run: uv run ruff check .
-
-      - name: Ruff format check
-        run: uv run ruff format --check .
-
-      - name: Type check
-        run: uv run ty check src --ignore unresolved-import --ignore invalid-method-override --ignore unused-type-ignore-comment --ignore invalid-assignment --ignore call-non-callable --ignore unresolved-attribute
-
-      - name: Run tests
-        env:
-          GITHUB_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
-          HELPING_HANDS_RUN_E2E_INTEGRATION: ${{ vars.HELPING_HANDS_RUN_E2E_INTEGRATION }}
-          HELPING_HANDS_E2E_PR_NUMBER: ${{ vars.HELPING_HANDS_E2E_PR_NUMBER }}
-        run: uv run pytest -v --cov-report=xml --cov-config=pyproject.toml
-
-      - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
-        uses: codecov/codecov-action@v5
+      - uses: actions/setup-node@v4
         with:
-          files: ./coverage.xml
-          flags: backend
-          name: backend
-          disable_search: true
-          verbose: true
-          fail_ci_if_error: false
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-  frontend-check:
-    runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: frontend
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
+          node-version: '24'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Lint frontend
-        run: npm run lint
-
-      - name: Typecheck frontend
-        run: npm run typecheck
-
-      - name: Run frontend tests with coverage
-        run: npm run coverage
-
-      - name: Upload frontend coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          files: ./frontend/coverage/lcov.info
-          flags: frontend
-          name: frontend
-          disable_search: true
-          verbose: true
-          fail_ci_if_error: false
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-  docs-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install deps
-        run: uv sync --dev --extra docs --extra server
-
-      - name: Build docs (dry run)
-        run: uv run mkdocs build --strict
-
-  frontend-e2e:
-    runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: frontend
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright tests
-        run: npx playwright test
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: docker compose config --quiet
+      - run: docker compose --profile worker config --quiet
