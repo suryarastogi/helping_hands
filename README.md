@@ -1,177 +1,52 @@
-<p align="center">
-  <img src="media/banner.png" alt="helping_hands" />
-</p>
+# Helping Hands v2
 
-<p align="center">
-  <a href="https://codecov.io/gh/suryarastogi/helping_hands">
-    <img src="https://codecov.io/gh/suryarastogi/helping_hands/graph/badge.svg" alt="Coverage" />
-  </a>
-</p>
+Helping Hands is a shared control plane for coding agents. Plan with your team, approve a specific version, and run tasks across local agent sessions and persistent [nanocode](https://github.com/nanocodexyz/nanocode) workers. Independent sessions appear alongside planned runs. [assistant-ui](https://www.assistant-ui.com/components) provides the conversation runtime and primitives. [CoCo](https://github.com/Jorya-Design/CoCo) informed the planning workflow, and [affectUI](https://www.affectui.com/components/context-compaction) informed context inspection.
 
----
+## Start the workspace
 
-**Last updated:** March 30, 2026
-
-## What is this?
-
-`helping_hands` is a Python tool that takes a git repository as input, understands its structure and conventions, and collaborates with you to add features, fix bugs, and evolve the codebase using AI. It can run in **CLI mode** (interactive in the terminal) or **app mode** (server with background workers).
-
-### Modes
-
-- **CLI mode** (default) — Run `helping-hands <repo>` (local path or `owner/repo`). Supports iterative backends (`basic-langgraph`, `basic-atomic`, `basic-agent`) and external CLI backends (`codexcli`, `claudecodecli`, `docker-sandbox-claude`, `goose`, `geminicli`, `opencodecli`, `devincli`). See [docs/backends.md](docs/backends.md) for details.
-- **App mode** — Runs a FastAPI server plus a worker stack (Celery, Redis, Postgres) so jobs run asynchronously and on a schedule. Includes Flower for queue monitoring and a React UI. See [docs/app-mode.md](docs/app-mode.md) for setup.
-
-### Key ideas
-
-- **Repo-aware**: Clones or reads a local repo, indexes the file tree, and builds context so the AI understands what it's working with.
-- **Conversational building**: Describe what you want in plain language. The agent proposes changes, writes code, and iterates with you.
-- **Convention-respectful**: Learns the repo's patterns (naming, structure, style) and follows them in generated code.
-- **Self-improving guidance**: Ships with an `AGENT.md` file that the agent updates over time as it learns your preferences for tone, style, and design.
-- **E2E validation hand**: `E2EHand` is a minimal concrete hand used to test
-  the full clone/edit/commit/push/PR flow.
-- **Iterative basic hands**: `basic-langgraph` and `basic-atomic` run
-  stepwise implementation loops with live streaming, interruption, startup
-  bootstrap context (README/AGENT/tree snapshot), and optional final PR
-  creation.
-
-## Quick start
-
-Get from zero to your first AI-driven code change in three steps.
-Requires **Python 3.12+** and [uv](https://docs.astral.sh/uv/).
-
-### 1. Install
-
-```bash
-git clone git@github.com:suryarastogi/helping_hands.git
-cd helping_hands
-uv sync --dev
+```sh
+docker compose up --build -d app
+docker compose logs app
 ```
 
-### 2. Set API keys
+Open [http://localhost:8080](http://localhost:8080) and use the first-run setup code from the log to create an administrator. Add a GitHub repository and invite other members in Settings. The service binds to loopback by default. For team access put it behind an HTTPS proxy, set `HH_SECURE_COOKIE=1`, and bind `HH_BIND` to the appropriate local interface. Disable proxy buffering for `/api/events`. The `workspace` volume holds the SQLite database. Back it up using SQLite's backup API or by stopping the app before copying the volume.
 
-Export at least one AI provider key:
+## Connect workers
 
-```bash
-export OPENAI_API_KEY="sk-..."        # for GPT models
-# — or —
-export ANTHROPIC_API_KEY="sk-ant-..." # for Claude models
-# — or —
-export GOOGLE_API_KEY="..."           # for Gemini models
+Use **Workers → Connect worker** to scope a single-use registration token to selected repositories. Paste the generated prompt into a Claude, ChatGPT, or other coding session that has Git and HTTP tools. The owner controls automatic pickup and can revoke the credential. The full [worker protocol](docs/worker-protocol.md) is also served at `/worker-protocol`.
+
+For the optional MCP adapter, run `npm ci` on the machine with the agent client, then configure a stdio server with command `node`, argument `/absolute/path/to/helping_hands/worker/mcp.mjs`, and environment variable `HH_SERVER`. `register_worker` holds the issued credential for that adapter process. A pre-provisioned worker can be supplied through `HH_WORKER_CREDENTIAL`.
+
+For a persistent worker select **Persistent worker**, allow automatic pickup, and grant verification if it will run acceptance checks. Set the credential and keys in your shell or Compose environment, then start the profile.
+
+```sh
+export HH_WORKER_TOKEN='one-time-code-from-the-workspace'
+export GH_TOKEN='repository-scoped-GitHub-token'
+export OPENAI_API_KEY='your-inference-key'
+docker compose --profile worker up --build -d worker
 ```
 
-Verify your environment is ready:
+The worker profile supports Linux amd64 and arm64 and pins a nanocode CLI release by SHA-256. Set `HH_NANOCODE_HARNESS=claude` and `ANTHROPIC_API_KEY` for an Anthropic-backed worker. `HH_NANOCODE_MODEL` overrides its model. The worker state volume retains the worker credential across restarts. Use the same repository as the approved run and give the worker enough GitHub access to push its result branches. Treat worker hosts as trusted execution environments. Worktrees isolate concurrent Git changes. The container runs without a Docker socket.
 
-```bash
-uv run helping-hands doctor
+## Run work
+
+1. Create a plan or independent session. Plans have a shared Markdown document, task graph, and conversation. Use **Ask facilitator** to give any planning-capable worker one turn.
+2. Set task dependencies, file scopes, and optional acceptance checks. Checks are argument arrays such as `[["npm","test"]]`.
+3. Review the snapshot and supply a full base commit SHA. Tasks become eligible when their dependencies are accepted. Assign them or allow automatic pickup.
+4. A trusted verifier checks the submitted commit and approved commands. Failed checks allow up to two repair attempts. Selective human review and material deviations can hold acceptance.
+5. For plans, the integration task combines accepted Git commits and passes its own checks. The control plane exposes the integrated result for review. Ask a publication-capable worker to open a draft PR from the run page, or link an existing PR.
+
+Workspace data is shared among signed-in members. Yjs merges live drafts, while the control plane stores authoritative execution records and events in SQLite. A run snapshot is immutable. Worker capability determines which context controls appear. The bundled CLI worker reports task progress, tool names, and an optional prompt-only estimate if `HH_CONTEXT_LIMIT` is set. The current CLI integration delivers steering in follow-up turns and handles stop requests. Local workers can provide more detailed telemetry through the protocol.
+
+## Develop
+
+Use Node 24.13 or later.
+
+```sh
+npm ci
+npm test
+npm run build
+npm start
 ```
 
-### 3. Run your first task
-
-Try the bundled example — a tiny Python package with a deliberate bug:
-
-```bash
-cd examples/fix-greeting
-bash run.sh   # runs helping-hands with --no-pr (no GitHub access needed)
-```
-
-Or point at any local repo:
-
-```bash
-uv run helping-hands ./my-project --backend basic-langgraph --model gpt-5.2 \
-  --prompt "Add type hints to utils.py" --no-pr
-```
-
-## How it works
-
-1. **Ingest** — You provide a local repo path or GitHub `owner/repo` reference. The CLI indexes local paths directly and auto-clones `owner/repo` inputs to a temp workspace (deleted automatically on exit; configure the location with `HELPING_HANDS_REPO_TMP`).
-2. **Understand** — The tool feeds repo context (file tree, key files, existing conventions) to an AI model so it can reason about the codebase.
-3. **Build** — You describe the feature or change you want. The agent proposes a plan, writes the code, and presents diffs for your review.
-4. **Iterate** — Accept, reject, or refine. The agent learns from your feedback and adjusts its approach.
-5. **Record** — Preferences and patterns discovered during the session are captured back into `AGENT.md` so future sessions start smarter.
-
-## Project structure
-
-```
-helping_hands/
-├── src/helping_hands/        # Main package
-│   ├── lib/                  # Core library (config, repo, github, hands, meta tools)
-│   │   ├── config.py
-│   │   ├── repo.py
-│   │   ├── github.py
-│   │   ├── ai_providers/     # Provider wrappers + API key env/model defaults
-│   │   │   ├── __init__.py
-│   │   │   ├── openai.py
-│   │   │   ├── anthropic.py
-│   │   │   ├── google.py
-│   │   │   ├── litellm.py
-│   │   │   ├── ollama.py
-│   │   │   └── types.py
-│   │   ├── meta/
-│   │   │   └── tools/
-│   │   │       ├── __init__.py
-│   │   │       └── filesystem.py  # Shared filesystem/system tools for hands + MCP
-│   │   └── hands/v1/
-│   │       ├── __init__.py
-│   │       └── hand/         # Hand package (base, langgraph, atomic, iterative, e2e, cli/*)
-│   ├── cli/                  # CLI entry point (depends on lib)
-│   │   └── main.py
-│   └── server/               # App-mode server (depends on lib)
-│       ├── app.py            # FastAPI application
-│       ├── celery_app.py     # Celery app + tasks
-│       ├── mcp_server.py     # MCP server entry point/tools
-│       └── task_result.py    # Task result normalization helpers
-├── tests/                    # Test suite (pytest)
-├── docs/                     # MkDocs source for API docs
-├── .github/workflows/
-│   ├── ci.yml                # CI: ruff, tests+coverage, multi-Python, Codecov upload
-│   └── docs.yml              # Build + deploy docs to GitHub Pages
-├── Dockerfile                # Multi-stage: server, worker, beat, flower
-├── compose.yaml              # Full stack: server, worker, beat, flower, redis, postgres
-├── .env.example              # Env var template for Compose
-├── mkdocs.yml                # MkDocs + mkdocstrings config
-├── obsidian/docs/            # Design notes (Obsidian vault)
-├── pyproject.toml            # Project config (uv, ruff, ty, pytest)
-├── .pre-commit-config.yaml   # Pre-commit hooks (ruff + ty)
-├── AGENT.md                  # AI agent guidelines (self-updating)
-├── TODO.md                   # Project roadmap
-├── LICENSE                   # Apache 2.0
-└── README.md
-```
-
-## Configuration
-
-helping_hands is configured through environment variables and CLI flags.
-
-| Variable | Purpose |
-|---|---|
-| `OPENAI_API_KEY` | OpenAI provider key |
-| `ANTHROPIC_API_KEY` | Anthropic provider key |
-| `GOOGLE_API_KEY` | Google (Gemini) provider key |
-| `GITHUB_TOKEN` | GitHub token for PR creation |
-| `HELPING_HANDS_VERBOSE` | Enable verbose logging |
-
-Run `uv run helping-hands doctor` to check which prerequisites are configured.
-
-For server/app-mode configuration (Redis, Celery, PostgreSQL), see
-[App Mode & Scheduling](docs/app-mode.md).
-
-## Development
-
-```bash
-uv run ruff check .          # lint
-uv run ruff format --check . # format check
-uv run pytest -v             # tests + coverage
-uv run pre-commit run --all-files  # all hooks
-```
-
-See [Development & Contributing](docs/development.md) for the full guide.
-
-## Documentation
-
-- **[Backend Reference](docs/backends.md)** — Environment variables, auth requirements, and usage notes for every backend
-- **[App Mode & Scheduling](docs/app-mode.md)** — Server setup, Docker Compose, local Celery, scheduling builds
-- **[Development & Contributing](docs/development.md)** — Install, lint, test, configuration reference
-
-## License
-
-Apache 2.0 — see [LICENSE](LICENSE).
+For UI development, run `npm run dev` alongside `npm start`. V1 is preserved in Git history.

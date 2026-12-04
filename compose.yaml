@@ -1,123 +1,49 @@
 services:
-  server:
+  app:
     build:
       context: .
-      target: server
+      target: app
     ports:
-      - "${SERVER_PORT:-8000}:8000"
-    env_file: .env
+      - "${HH_BIND:-127.0.0.1}:${HH_PORT:-8080}:8080"
     environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-      HELPING_HANDS_FLOWER_API_URL: ${HELPING_HANDS_FLOWER_API_URL:-http://flower:5555}
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
+      HH_BOOTSTRAP_TOKEN: ${HH_BOOTSTRAP_TOKEN:-}
+      HH_SECURE_COOKIE: ${HH_SECURE_COOKIE:-0}
+    volumes:
+      - workspace:/data
     restart: unless-stopped
-
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
   worker:
+    profiles: ["worker"]
     build:
       context: .
       target: worker
-    env_file: .env
-    environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-      CELERY_WORKER_POOL: ${CELERY_WORKER_POOL:-threads}
-      CELERY_WORKER_CONCURRENCY: ${CELERY_WORKER_CONCURRENCY:-8}
     depends_on:
-      redis:
+      app:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "uv run celery -A helping_hands.server.celery_app:celery_app inspect ping -d celery@$$HOSTNAME -t 5 >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    restart: unless-stopped
-
-  beat:
-    build:
-      context: .
-      target: beat
-    env_file: .env
     environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-    depends_on:
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  flower:
-    build:
-      context: .
-      target: flower
-    ports:
-      - "${FLOWER_PORT:-5555}:5555"
-    env_file: .env
-    environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-    depends_on:
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  mcp:
-    build:
-      context: .
-      target: mcp
-    ports:
-      - "${MCP_PORT:-8080}:8080"
-    env_file: .env
-    environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-    depends_on:
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 3
+      HH_SERVER: http://app:8080
+      HH_WORKER_TOKEN: ${HH_WORKER_TOKEN:-}
+      HH_WORKER_NAME: ${HH_WORKER_NAME:-nanocode worker}
+      HH_WORKER_AUTO: ${HH_WORKER_AUTO:-1}
+      HH_NANOCODE_HARNESS: ${HH_NANOCODE_HARNESS:-codex}
+      HH_NANOCODE_MODEL: ${HH_NANOCODE_MODEL:-}
+      HH_CONTEXT_LIMIT: ${HH_CONTEXT_LIMIT:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GH_TOKEN: ${GH_TOKEN:-}
     volumes:
-      - redis_data:/data
+      - worker-state:/data
+      - nanocode-home:/home/node/.nanocode
+    init: true
+    stop_grace_period: 25s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-
-  postgres:
-    image: postgres:16-alpine
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-helping_hands}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
-      POSTGRES_DB: ${POSTGRES_DB:-helping_hands}
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-helping_hands}"]
-      interval: 5s
-      timeout: 3s
-      retries: 3
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
-
 volumes:
-  redis_data:
-  postgres_data:
+  workspace:
+  worker-state:
+  nanocode-home:

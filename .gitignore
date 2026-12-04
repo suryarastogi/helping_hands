@@ -64,3 +64,8 @@ celerybeat-schedule*
 
 # OpenCode config
 opencode.json
+
+# Helping Hands v2
+data/
+.env.local
+.claude/worktrees/
